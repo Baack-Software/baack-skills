@@ -1,0 +1,67 @@
+{
+  "about": "Two made-up companies, a staging and a production environment, for trying the environment tools without a Baack account: baack content compare-environments --mock --from staging --to production. Nothing here is real. Between them they show every case the comparison reports: a new page, changed items, someone's waiting draft, a change of kind, a reference to a page production lacks, an image, a value naming staging, list membership, and a page only in production.",
+  "companies": {
+    "staging": {
+      "name": "Example Company staging (mock)",
+      "pages": [
+        {
+          "path": "/sectors/vets",
+          "language": "en-GB",
+          "items": [
+            { "kind": "text", "name": "hero_title", "fields": { "value": "Care for every pet, every day" } },
+            { "kind": "markdown", "name": "intro", "fields": { "value": "Independent **vet practices** run on Example." } },
+            { "kind": "text", "name": "cta", "fields": { "value": "Book a demo" }, "draft": { "value": "Book a call" } },
+            { "kind": "text", "name": "strap", "fields": { "value": "Built with vets, for vets" } },
+            { "kind": "text", "name": "badge", "fields": { "value": "New" } },
+            { "kind": "text", "name": "faq_title", "fields": { "value": "Questions vets ask" } },
+            { "kind": "reference", "name": "case_study", "fields": { "entityReference": { "page": "/case-studies/riverside" } } },
+            { "kind": "image", "name": "hero", "fields": { "src": "https://static.example.invalid/staging/hero.jpg", "altText": "A vet with a spaniel" } },
+            { "kind": "link", "name": "pricing", "fields": { "href": "/pricing", "text": "See pricing" } },
+            { "kind": "json", "name": "schema", "fields": { "value": { "@type": "Organization", "baackCompany": "urn:company:staging" } } }
+          ]
+        },
+        {
+          "path": "/sectors/dentists",
+          "language": "en-GB",
+          "published": false,
+          "items": [
+            { "kind": "text", "name": "hero_title", "fields": { "value": "Fewer missed appointments" } },
+            { "kind": "markdown", "name": "intro", "fields": { "value": "Reminders and recalls for **independent dental practices**." } }
+          ]
+        },
+        {
+          "path": "/case-studies/riverside",
+          "language": "en-GB",
+          "items": [{ "kind": "text", "name": "title", "fields": { "value": "Riverside Vets cut no-shows by a third" } }]
+        }
+      ],
+      "lists": [
+        { "name": "sectors", "pages": ["/sectors/vets", "/sectors/dentists"] },
+        { "name": "case-studies", "pages": ["/case-studies/riverside"] }
+      ]
+    },
+    "production": {
+      "name": "Example Company (mock)",
+      "pages": [
+        {
+          "path": "/sectors/vets",
+          "language": "en-GB",
+          "items": [
+            { "kind": "text", "name": "hero_title", "fields": { "value": "Care for every pet" } },
+            { "kind": "markdown", "name": "intro", "fields": { "value": "Independent **vet practices** run on Example." } },
+            { "kind": "text", "name": "cta", "fields": { "value": "Book a demo" } },
+            { "kind": "text", "name": "strap", "fields": { "value": "Made for vets" }, "draft": { "value": "Made with vets" } },
+            { "kind": "markdown", "name": "badge", "fields": { "value": "New" } },
+            { "kind": "text", "name": "legacy_note", "fields": { "value": "Prices include VAT." } }
+          ]
+        },
+        {
+          "path": "/legacy/offer",
+          "language": "en-GB",
+          "items": [{ "kind": "text", "name": "title", "fields": { "value": "Spring offer" } }]
+        }
+      ],
+      "lists": [{ "name": "sectors", "pages": ["/sectors/vets", "/legacy/offer"] }]
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "baack-skills",
+  "owner": { "name": "Baack Software" },
+  "metadata": {
+    "description": "Skills for running digital experiences on Baack."
+  },
+  "plugins": [
+    {
+      "name": "baack",
+      "source": "./plugins/baack",
+      "description": "Run digital experiences on Baack from a chat or an agent: content and campaigns, tasks and projects, CRM, communities, invoices and operations. Claude plans and drafts; people approve, publish and send."
+    }
+  ]
+}

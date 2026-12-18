@@ -1,0 +1,44 @@
+{
+  "name": "@baack-software/baack-tools",
+  "version": "0.1.0",
+  "description": "The baack command: the tools the baack plugin's skills run against Baack's API, through @baack-software/baack-ts-client, with plan-then-apply writes that save drafts, say when one is already waiting, and never publish or delete.",
+  "license": "MIT",
+  "author": "Baack Software",
+  "type": "module",
+  "bin": {
+    "baack": "dist/cli.js"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "mock",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "npm run clean && tsc && node -e \"require('node:fs').chmodSync('dist/cli.js', 0o755)\"",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "test": "npm run typecheck && node --test 'test/*.test.ts'"
+  },
+  "dependencies": {
+    "@baack-software/baack-ts-client": "^0.0.18"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  },
+  "optionalDependencies": {
+    "sharp": "^0.35.6"
+  }
+}

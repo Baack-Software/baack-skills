@@ -1,0 +1,10 @@
+{
+  "about": "A made-up company for trying the baack plugin's skills without a Baack account. Nothing here is real.",
+  "clientContext": {
+    "hasSession": false,
+    "hasBearer": true,
+    "client": { "urn": "urn:baack:apiclient:mock", "clientID": "mock-skills-client", "scope": "CONTENT_VIEW CONTENT_CREATE CONTENT_UPDATE WORK_VIEW WORK_CREATE WORK_UPDATE" },
+    "company": { "urn": "urn:baack:company:mock", "name": "Example Company (mock)" },
+    "identity": { "urn": "urn:baack:identity:mock-client", "label": "Skills API client (mock)" }
+  }
+}
