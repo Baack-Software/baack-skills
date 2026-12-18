@@ -19,8 +19,7 @@ not appear. The tools say when that happens.
    npm install -g @baack-software/baack-tools
    ```
 
-   If npm can't find the package, it hasn't had its first release yet. Build
-   it from this repository instead:
+   Or build it from this repository:
 
    ```sh
    git clone https://github.com/Baack-Software/baack-skills.git

@@ -22,7 +22,7 @@ Needs Node 22.18 or later.
 npm install -g @baack-software/baack-tools
 ```
 
-If npm can't find it (before its first release), or to work on it, build it from this repository:
+To work on it, build it from this repository:
 
 ```sh
 cd tools

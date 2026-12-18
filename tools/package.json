@@ -4,6 +4,13 @@
   "description": "The baack command: the tools the baack plugin's skills run against Baack's API, through @baack-software/baack-ts-client, with plan-then-apply writes that save drafts, say when one is already waiting, and never publish or delete.",
   "license": "MIT",
   "author": "Baack Software",
+  "homepage": "https://github.com/Baack-Software/baack-skills#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Baack-Software/baack-skills.git",
+    "directory": "tools"
+  },
+  "bugs": "https://github.com/Baack-Software/baack-skills/issues",
   "type": "module",
   "bin": {
     "baack": "dist/cli.js"

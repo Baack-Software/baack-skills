@@ -12,9 +12,7 @@ command -v baack || echo "baack: not installed"
 ```
 
 If it's missing: say the `baack` command isn't installed, and how to get it:
-`npm install -g @baack-software/baack-tools`. If npm can't find the package
-(before its first release), it's built from this repository's `tools/`:
-`npm install`, `npm run build`, `npm link`. Stop until it's installed.
+`npm install -g @baack-software/baack-tools`. Stop until it's installed.
 
 ## 2. Choose the environment
 
