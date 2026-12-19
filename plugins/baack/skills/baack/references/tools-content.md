@@ -5,7 +5,8 @@ Every tool here is `baack content <tool> [options] <environment>` (or
 `--env <file>` (`setup.md`). Output is JSON. Write tools plan by default and
 write only with `--apply <planId>` and the same arguments (`tools.md`).
 
-No content tool publishes, deletes, or changes permissions. Changes to a
+No tool here publishes, deletes, or changes permissions (`sync-environments`,
+in `tools.md`, publishes only with `--publish`). Changes to a
 published page's existing items are saved as **drafts**: the live page stays
 as it is until a publisher publishes in Baack. A **new item** on a published
 page is **live at once**, so the tools that create one refuse it without

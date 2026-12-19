@@ -25,7 +25,9 @@ everyone's work.
 
 ## Content
 
-- **Never publish.** No tool publishes, and you don't ask for one that does.
+- **Never publish.** You don't publish, or ask for a way to. The one exception
+  is `sync-environments --publish` (`content-environments`), when someone
+  allowed to publish has said yes to that plan.
   If someone asks you to, say that a publisher publishes in Baack, and offer
   the review task (`content-approval`).
 - **Live pages change only through drafts.** Changes to a published page's

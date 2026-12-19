@@ -3,7 +3,7 @@
 The `baack` command: the tools the `baack` plugin's skills (`../plugins/baack/`)
 run against Baack's API, through `@baack-software/baack-ts-client`.
 
-Status: **beta** (0.1.0). It has: `setup` (with profiles), `env list`,
+Status: **beta** (0.2.0). It has: `setup` (with profiles), `env list`,
 `get-context`, `content compare-environments` and `content sync-environments`,
 and 49 tools across six areas: content (19), work (10), crm (10), community (6),
 billing (3) and ops (1). `baack <area> --help` lists them; each tool's options

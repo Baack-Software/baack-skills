@@ -6,7 +6,7 @@ tasks and projects, [CRM](https://www.baack.co/docs/concepts/customer-relationsh
 invoices and operations. Claude plans and drafts; people approve, publish and
 send.
 
-Status: **beta** (0.1.0). Start with a test company and an API client
+Status: **beta** (0.2.0). Start with a test company and an API client
 without `CONTENT_PUBLISH`. Known problem: Baack's API can save a task comment
 without linking it to its task, so reminders and reasons left as comments may
 not appear. The tools say when that happens.
@@ -29,10 +29,14 @@ not appear. The tools say when that happens.
    npm link
    ```
 
-2. Add the plugin, in Claude Code:
+2. Add the plugin, in Claude Code. Run these one at a time: pasting both
+   together gives the marketplace prompt an invalid source.
 
    ```
    /plugin marketplace add Baack-Software/baack-skills
+   ```
+
+   ```
    /plugin install baack@baack-skills
    ```
 
@@ -163,10 +167,12 @@ Invoices and payments belong to a [customer company and its deals](https://www.b
 
 ## What the skills won't do
 
-- **Publish.** Changes to a live page are saved as drafts, and a publisher
+- **Publish** on their own. Changes to a live page are saved as drafts, and a publisher
   [reviews and publishes the changes](https://www.baack.co/docs/guides/review-and-publish) in
   Baack. An item *added* to a published page is live at
   once, so the tools refuse it unless someone allowed to publish says yes.
+  The one tool that can publish is the sync between environments, with
+  `--publish`, once a publisher has agreed to its plan.
 - **Delete** anything, or change permissions, API clients or tokens.
 - **Send an invoice.** Invoices stop at `DRAFT`.
 - **Write without a plan.** Every write shows what would change first, and is

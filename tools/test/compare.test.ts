@@ -127,6 +127,122 @@ describe('compare-environments', () => {
   });
 });
 
+describe('compare-environments: the publish-time first pass', () => {
+  /** Requests that read a page or any of its items' versions. */
+  const readsOf = (fake: FakeBaack, entityUrn: string) => {
+    const urns = [entityUrn, ...fake.items.filter((i) => i.entityUrn === entityUrn).flatMap((i) => i.versions.map((v) => v.urn))];
+    return fake.requests.filter((r) => r.method === 'GET' && urns.some((urn) => r.path.includes(urn)));
+  };
+
+  beforeEach(() => {
+    // Published at the same time in both, values differ: only the full comparison sees it.
+    const pricing = staging.addEntity('/pricing', 'en-GB');
+    staging.addItem(pricing, 'text', 'title', { value: 'Pricing for teams' });
+    production.addItem(production.addEntity('/pricing', 'en-GB'), 'text', 'title', { value: 'Pricing' });
+    // Published again in the source since.
+    const team = staging.addEntity('/team', 'en-GB');
+    team.publishTimestamp = '2026-11-20T10:00:00';
+    staging.addItem(team, 'text', 'title', { value: 'Our team of ten' });
+    production.addItem(production.addEntity('/team', 'en-GB'), 'text', 'title', { value: 'Our team' });
+    // Published in the source, not yet in the target.
+    staging.addItem(staging.addEntity('/careers', 'en-GB'), 'text', 'title', { value: 'Careers' });
+    production.addItem(production.addEntity('/careers', 'en-GB', { published: false }), 'text', 'title', { value: 'Careers' });
+  });
+
+  it('reads only pages published later in the source, only in it, or with drafts waiting, and counts the rest', async () => {
+    const result = await compareEnvironments(env(staging, 'staging'), env(production, 'production'));
+    assert.equal(result.selection, 'publish time');
+    assert.deepEqual(result.summary.firstPass, {
+      'only in source': 2,
+      'newer in source': 2,
+      'drafts waiting': 1,
+      'unpublished in source': 0,
+      'no publish time': 0,
+      unchanged: 1,
+      'only in target': 1,
+    });
+    assert.equal(result.summary.pages.unchanged, 1);
+    assert.equal(result.summary.read, 5, 'vets, dentists, about, team and careers');
+
+    assert.equal(page(result, '/pricing'), undefined, 'unchanged pages are only counted');
+    const pricing = staging.entities.find((e) => e.name.endsWith('/content/pricing'))!;
+    const pricingThere = production.entities.find((e) => e.name.endsWith('/content/pricing'))!;
+    assert.deepEqual([...readsOf(staging, pricing.urn), ...readsOf(production, pricingThere.urn)], [], 'neither side read');
+
+    assert.equal(page(result, '/team')?.firstPass, 'newer in source');
+    assert.equal(page(result, '/team')?.sourcePublished, '2026-11-20T10:00:00');
+    assert.equal(page(result, '/team')?.targetPublished, '2026-11-01T09:00:00');
+    assert.equal(item(result, '/team', 'text title:0')?.state, 'changed');
+    assert.equal(page(result, '/careers')?.firstPass, 'newer in source');
+    assert.equal(page(result, '/careers')?.state, 'changed');
+    assert.equal(page(result, '/sectors/vets')?.firstPass, 'drafts waiting');
+    assert.equal(page(result, '/sectors/dentists')?.firstPass, 'only in source');
+  });
+
+  it('lists unchanged pages with --include-same, and reads every page with the full selection', async () => {
+    const listed = await compareEnvironments(env(staging, 'staging'), env(production, 'production'), { includeSame: true });
+    assert.equal(page(listed, '/pricing')?.state, 'unchanged');
+    assert.deepEqual(page(listed, '/pricing')?.items, []);
+    assert.match(page(listed, '/pricing')!.notes!.join(' '), /--full/);
+
+    const full = await compareEnvironments(env(staging, 'staging'), env(production, 'production'), { selection: 'full' });
+    assert.equal(full.selection, 'full');
+    assert.equal(full.summary.pages.unchanged, 0);
+    assert.equal(page(full, '/pricing')?.state, 'changed', 'what the first pass leaves, the full comparison still finds');
+    assert.equal(page(full, '/pricing')?.firstPass, 'unchanged');
+    assert.equal(full.summary.read, 6);
+  });
+
+  it('leaves a page published in the target after the source unread, whatever changed before', async () => {
+    const team = production.entities.find((e) => e.name.endsWith('/content/team'))!;
+    team.publishTimestamp = '2026-12-02T08:00:00';
+    const result = await compareEnvironments(env(staging, 'staging'), env(production, 'production'), { path: '/team' });
+    assert.equal(result.summary.firstPass.unchanged, 1);
+    assert.equal(result.pages.length, 0);
+  });
+
+  it('reads the entity for a page the search gives without a status or publish time', async () => {
+    production.handlers.push((method, url, _body, self) => {
+      if (method !== 'POST' || url.pathname !== '/n/v1/search/') return undefined;
+      const items = self.entities.map((e) => ({ urn: e.urn, url: 'x', type: 'ENTITY', name: e.name, item: { name: e.name, language: e.language, variant: e.variant } }));
+      return { urn: 'stripped-search', status: 'FULL_RESULT', items, pagination: { isMorePages: false } };
+    });
+    const result = await compareEnvironments(env(staging, 'staging'), env(production, 'production'));
+    const pricingThere = production.entities.find((e) => e.name.endsWith('/content/pricing'))!;
+    assert.ok(production.requests.some((r) => r.path === `/n/v1/entity/${pricingThere.urn}`), 'the raw entity, not the view');
+    assert.equal(result.summary.firstPass.unchanged, 1);
+    assert.equal(result.summary.firstPass['newer in source'], 2);
+  });
+
+  it("reports a page whose entity view answers with another entity, and compares the rest", async () => {
+    const about = staging.entities.find((e) => e.name.endsWith('/content/about'))!;
+    staging.handlers.push((method, url) =>
+      method === 'GET' && url.pathname === `/v/v1/entityview/${about.urn}` ? { urn: 'fba37fbf-0000-4000-8000-000000000001', name: 'other' } : undefined,
+    );
+    const result = await compareEnvironments(env(staging, 'staging'), env(production, 'production'));
+    const unreadable = page(result, '/about');
+    assert.equal(unreadable?.state, 'unreadable');
+    assert.equal(unreadable?.error?.code, 'ENTITY_MISMATCH');
+    assert.match(unreadable!.error!.message, /fba37fbf/);
+    assert.equal(result.summary.pages.unreadable, 1);
+    assert.equal(page(result, '/sectors/vets')?.state, 'changed', 'the other pages are still compared');
+    assert.equal(item(result, '/team', 'text title:0')?.state, 'changed');
+
+    // Sync's plan needs every page it writes, so there it stops.
+    await assert.rejects(planSyncEnvironments(env(staging, 'staging'), env(production, 'production'), { select: ['/about'] }), /ENTITY_MISMATCH|another entity/);
+  });
+
+  it('counts a page synced and published in the target as unchanged afterwards', async () => {
+    const args = { select: ['/team'], publish: true };
+    const plan = await planSyncEnvironments(env(staging, 'staging'), env(production, 'production'), args);
+    assert.deepEqual(plan.blocked, []);
+    const ctx = { client: production.client, apiUrl: production.apiUrl, audit: new MemoryAudit() };
+    await applySyncEnvironments(env(staging, 'staging'), env(production, 'production'), ctx, args, plan.planId);
+    const after = await compareEnvironments(env(staging, 'staging'), env(production, 'production'), { path: '/team', includeSame: true });
+    assert.equal(page(after, '/team')?.firstPass, 'unchanged');
+  });
+});
+
 describe('baack content compare-environments', () => {
   let dir: string;
   beforeEach(async () => {
@@ -154,6 +270,16 @@ describe('baack content compare-environments', () => {
     assert.equal(json.source.company, staging.company);
     assert.equal(json.target.company, production.company);
     assert.equal(json.pages[0].state, 'changed');
+  });
+
+  it('reads only what the first pass picks unless --full is given', async () => {
+    const first = await baack(['content', 'compare-environments', '--from', 'staging', '--to', 'production']);
+    assert.equal(first.code, 0, JSON.stringify(first.json));
+    assert.equal(first.json.selection, 'publish time');
+    assert.equal(typeof first.json.summary.firstPass.unchanged, 'number');
+    const full = await baack(['content', 'compare-environments', '--from', 'staging', '--to', 'production', '--full']);
+    assert.equal(full.code, 0, JSON.stringify(full.json));
+    assert.equal(full.json.selection, 'full');
   });
 
   it('refuses two profiles for the same company', async () => {
@@ -218,7 +344,7 @@ describe('sync-environments', () => {
     const hero = production.item(entityAt(production, '/sectors/vets')!.urn, 'text', 'hero_title')!;
     assert.deepEqual(production.liveValue(hero), { value: 'Care for pets' });
     assert.deepEqual(production.latestValue(hero), { value: 'Care for every pet' });
-    assert.match(plan.forAPerson.join(' '), /Review and publish the 1 draft/);
+    assert.match(plan.forAPerson.join(' '), /Review and publish the 1 item/);
   });
 
   it('refuses new items on a published page until someone allowed to publish agrees', async () => {
@@ -306,6 +432,205 @@ describe('sync-environments', () => {
 
     const again = await baack([...base, '--apply', plan.json.planId]);
     assert.equal(again.json.error.code, 'PLAN_CHANGED', 'the page exists now, so the old plan is refused');
+  });
+});
+
+describe('sync-environments: both versions, and publishing when asked', () => {
+  const ctx = () => ({ client: production.client, apiUrl: production.apiUrl, audit: new MemoryAudit() });
+  const staged = () => env(staging, 'staging');
+  const live = () => env(production, 'production');
+  const entityAt = (fake: FakeBaack, path: string) => fake.entities.find((e) => e.name.endsWith(`/content${path}`))!;
+  const sync = async (args: Parameters<typeof planSyncEnvironments>[2], audit = new MemoryAudit()) => {
+    const plan = await planSyncEnvironments(staged(), live(), args);
+    const result = await applySyncEnvironments(staged(), live(), { ...ctx(), audit }, args, plan.planId);
+    return { plan, result, audit };
+  };
+  const writes = (fake: FakeBaack) => fake.writes().filter((w) => !w.path.startsWith('/n/v1/search/'));
+
+  it('publishes a page published in the source, then saves its waiting draft as a draft', async () => {
+    const offer = staging.addEntity('/offer', 'en-GB');
+    const title = staging.addItem(offer, 'text', 'title', { value: 'Approved' });
+    staging.saveDraft(title, { value: 'Still being written' });
+    const { plan, result, audit } = await sync({ select: ['/offer'], publish: true });
+    assert.equal(plan.mode, 'publish');
+    assert.equal(plan.pages[0]!.publish, true);
+    assert.deepEqual(plan.pages[0]!.drafts, [{ key: 'text title:0', value: 'Still being written', from: 'Approved' }]);
+    const made = entityAt(production, '/offer');
+    const item = production.item(made.urn, 'text', 'title')!;
+    assert.deepEqual(production.liveValue(item), { value: 'Approved' });
+    assert.deepEqual(production.latestValue(item), { value: 'Still being written' });
+    assert.equal(made.status, 'PUBLISHED_WITH_DRAFTS');
+    assert.equal(result.pages[0]!.published, true);
+    assert.deepEqual(audit.entries.map((e) => e.action), ['create-entity', 'create', 'publish', 'update']);
+    assert.deepEqual(writes(staging), []);
+
+    const again = await planSyncEnvironments(staged(), live(), { select: ['/offer'], publish: true });
+    assert.equal(again.pages[0]!.action, 'nothing', 'a second sync has nothing to do');
+  });
+
+  it('publishes a change to a page live in both', async () => {
+    const before = staging.addEntity('/prices', 'en-GB');
+    staging.addItem(before, 'text', 'title', { value: 'New price' });
+    const there = production.addEntity('/prices', 'en-GB');
+    const item = production.addItem(there, 'text', 'title', { value: 'Old price' });
+    const { plan } = await sync({ select: ['/prices'], publish: true });
+    assert.match(plan.warnings.join(' '), /no published date item/);
+    assert.deepEqual(production.liveValue(item), { value: 'New price' });
+    assert.equal(there.status, 'PUBLISHED');
+  });
+
+  it('copies only a draft as a draft, without publishing', async () => {
+    const { plan } = await sync({ select: ['/sectors/vets#cta'] });
+    assert.equal(plan.pages[0]!.publish, false);
+    const item = production.item(entityAt(production, '/sectors/vets').urn, 'text', 'cta')!;
+    assert.deepEqual(production.liveValue(item), { value: 'Book a demo' });
+    assert.deepEqual(production.latestValue(item), { value: 'Book a call' });
+  });
+
+  it('publishes a page that is ready in the target but was never published there', async () => {
+    const source = staging.addEntity('/ready', 'en-GB');
+    staging.addItem(source, 'text', 'title', { value: 'Ready' });
+    const there = production.addEntity('/ready', 'en-GB', { published: false });
+    production.addItem(there, 'text', 'title', { value: 'Ready' });
+    const { plan } = await sync({ select: ['/ready'], publish: true });
+    assert.equal(plan.pages[0]!.action, 'publish');
+    assert.equal(there.status, 'PUBLISHED');
+  });
+
+  it("takes an unpublished page's newest values, and leaves it unpublished", async () => {
+    staging.saveDraft(staging.item(entityAt(staging, '/sectors/dentists').urn, 'text', 'hero_title')!, { value: 'Brighter smiles' });
+    await sync({ select: ['/sectors/dentists'] });
+    const made = entityAt(production, '/sectors/dentists');
+    assert.equal(made.status, 'DRAFT_UNPUBLISHED');
+    assert.deepEqual(production.latestValue(production.item(made.urn, 'text', 'hero_title')!), { value: 'Brighter smiles' });
+  });
+
+  it('never unpublishes: a page live only in the target stays live, with changes as drafts', async () => {
+    const there = production.addEntity('/sectors/dentists', 'en-GB');
+    const item = production.addItem(there, 'text', 'hero_title', { value: 'Teeth' });
+    const { plan } = await sync({ select: ['/sectors/dentists'] });
+    assert.match(plan.warnings.join(' '), /unpublished in staging but published in production/);
+    assert.deepEqual(production.liveValue(item), { value: 'Teeth' });
+    assert.deepEqual(production.latestValue(item), { value: 'Smiles' });
+  });
+
+  it("refuses a publish that would take someone else's draft live", async () => {
+    const plan = await planSyncEnvironments(staged(), live(), { select: ['/sectors/vets#hero_title'], publish: true });
+    assert.match(plan.blocked.join(' '), /would also take these waiting drafts live: text strap:0/);
+    await assert.rejects(applySyncEnvironments(staged(), live(), ctx(), { select: ['/sectors/vets#hero_title'], publish: true }, plan.planId), /Nothing was written/);
+    assert.deepEqual(writes(production), []);
+  });
+
+  it("keeps a new page unpublished while something on it can't be copied, or only part of it is picked", async () => {
+    const offer = staging.addEntity('/offer', 'en-GB');
+    staging.addItem(offer, 'text', 'title', { value: 'Offer' });
+    staging.addItem(offer, 'reference', 'more', { entityReference: { urn: entityAt(staging, '/about').urn } });
+    const { plan } = await sync({ select: ['/offer'], publish: true });
+    assert.match(plan.pages[0]!.notPublished!, /reference more:0/);
+    assert.equal(entityAt(production, '/offer').status, 'DRAFT_UNPUBLISHED');
+    const part = await planSyncEnvironments(staged(), live(), { select: ['/offer#title'], publish: true });
+    assert.equal(part.pages[0]!.publish, false);
+    assert.match(part.pages[0]!.notPublished!, /pick the whole page/);
+  });
+
+  it("copies a new page's published date, so it keeps the date it shows", async () => {
+    const post = staging.addEntity('/post', 'en-GB');
+    staging.addItem(post, 'dateTime', 'published', { value: '2026-12-01T10:00:00' });
+    const { plan } = await sync({ select: ['/post'], publish: true });
+    assert.deepEqual(plan.pages[0]!.skipped, []);
+    assert.equal(entityAt(production, '/post').status, 'PUBLISHED');
+  });
+
+  it('says so when the target refuses the publish, and leaves the work as it was saved', async () => {
+    const offer = staging.addEntity('/offer', 'en-GB');
+    const title = staging.addItem(offer, 'text', 'title', { value: 'Approved' });
+    staging.saveDraft(title, { value: 'Still being written' });
+    const args = { select: ['/offer'], publish: true };
+    const plan = await planSyncEnvironments(staged(), live(), args);
+    const client = production.client;
+    const update = client.update.bind(client);
+    client.update = (async (endpoint: never, urn: never, body: { status?: string }) => {
+      if (body.status === 'PUBLISH') throw new Error('Access denied');
+      return update(endpoint, urn, body as never);
+    }) as typeof client.update;
+    const result = await applySyncEnvironments(env(staging, 'staging'), { ...live(), client }, { ...ctx(), client }, args, plan.planId);
+    assert.equal(result.pages[0]!.published, false);
+    assert.match(result.pages[0]!.notPublished!, /refused the publish.*Access denied.*weren't saved: text title:0/);
+    assert.equal(entityAt(production, '/offer').status, 'DRAFT_UNPUBLISHED');
+  });
+
+  it('takes one company on two APIs as two environments, and refuses it on one', async () => {
+    const copy = { ...live(), companyUrn: staging.company };
+    await compareEnvironments(staged(), copy);
+    await assert.rejects(planSyncEnvironments(staged(), { ...copy, apiUrl: staging.apiUrl }, { select: ['/about'] }), /same company .* on the same API/);
+  });
+
+  it('refuses a source version with publish', async () => {
+    await assert.rejects(planSyncEnvironments(staged(), live(), { select: ['/about'], sourceVersion: 'latest', publish: true }), /can't be used with --source-version/);
+  });
+
+  it("saves the source's published value as the next draft, and its newer draft on top, publishing nothing", async () => {
+    const source = staging.addEntity('/prices', 'en-GB');
+    const title = staging.addItem(source, 'text', 'title', { value: 'Approved' });
+    staging.saveDraft(title, { value: 'An earlier draft, left behind' });
+    staging.saveDraft(title, { value: 'Still being written' });
+    const there = production.addEntity('/prices', 'en-GB');
+    const item = production.addItem(there, 'text', 'title', { value: 'Old' });
+    const { plan, audit } = await sync({ select: ['/prices'] });
+    assert.equal(plan.mode, 'drafts');
+    assert.deepEqual(item.versions.map((v) => v.fields), [{ value: 'Old' }, { value: 'Approved' }, { value: 'Still being written' }]);
+    assert.deepEqual(production.liveValue(item), { value: 'Old' });
+    assert.ok(!audit.entries.some((e) => e.action === 'publish'));
+    assert.match(plan.warnings.join(' '), /newest version will be staging's unpublished draft.*restore-version/);
+    const again = await planSyncEnvironments(staged(), live(), { select: ['/prices'] });
+    assert.equal(again.pages[0]!.action, 'nothing', 'a second sync adds no more versions');
+
+    staging.saveDraft(staging.item(source.urn, 'text', 'title')!, { value: 'Edited again' });
+    await sync({ select: ['/prices'] });
+    assert.deepEqual(production.latestValue(item), { value: 'Edited again' });
+  });
+
+  it('keeps both versions on a new page too, and leaves it unpublished', async () => {
+    const source = staging.addEntity('/offer', 'en-GB');
+    staging.saveDraft(staging.addItem(source, 'text', 'title', { value: 'Approved' }), { value: 'Next' });
+    const { plan } = await sync({ select: ['/offer'] });
+    const made = entityAt(production, '/offer');
+    assert.equal(made.status, 'DRAFT_UNPUBLISHED');
+    assert.deepEqual(production.item(made.urn, 'text', 'title')!.versions.map((v) => v.fields), [{ value: 'Approved' }, { value: 'Next' }]);
+    assert.match(plan.forAPerson.join(' '), /Publish \/offer/);
+  });
+
+  it("asks before copying a source draft that names the source environment, though its published value doesn't", async () => {
+    const source = staging.addEntity('/offer', 'en-GB');
+    const link = staging.addItem(source, 'link', 'cta', { href: '/book', text: 'Book' });
+    staging.saveDraft(link, { href: `${staging.apiUrl}/book`, text: 'Book' });
+    const there = production.addEntity('/offer', 'en-GB');
+    const item = production.addItem(there, 'link', 'cta', { href: '/book', text: 'Book' });
+    const plan = await planSyncEnvironments(staged(), live(), { select: ['/offer'] });
+    assert.deepEqual(plan.pages[0]!.drafts, []);
+    assert.match(plan.pages[0]!.skipped[0]!.reason, /draft.*--confirm '\/offer#link cta:0'/);
+    await sync({ select: ['/offer'], confirm: ['/offer#cta'] });
+    assert.equal((production.latestValue(item) as { href: string }).href, `${staging.apiUrl}/book`);
+    const again = await planSyncEnvironments(staged(), live(), { select: ['/offer'] });
+    assert.deepEqual(again.pages[0]!.skipped, [], 'already there: nothing to confirm');
+  });
+
+  it("leaves a source draft of a published date behind unless dates are asked for", async () => {
+    const source = staging.addEntity('/post', 'en-GB');
+    staging.saveDraft(staging.addItem(source, 'dateTime', 'published', { value: '2026-12-01T10:00:00' }), { value: '2026-12-09T10:00:00' });
+    production.addItem(production.addEntity('/post', 'en-GB'), 'dateTime', 'published', { value: '2026-12-01T10:00:00' });
+    const plan = await planSyncEnvironments(staged(), live(), { select: ['/post'] });
+    assert.deepEqual(plan.pages[0]!.drafts, []);
+    assert.match(plan.pages[0]!.skipped[0]!.reason, /--published-dates/);
+    const asked = await planSyncEnvironments(staged(), live(), { select: ['/post'], publishedDates: true });
+    assert.equal(asked.pages[0]!.drafts.length, 1);
+  });
+
+  it('copies one version only when asked', async () => {
+    const source = staging.addEntity('/offer', 'en-GB');
+    staging.saveDraft(staging.addItem(source, 'text', 'title', { value: 'Approved' }), { value: 'Next' });
+    await sync({ select: ['/offer'], sourceVersion: 'live' });
+    assert.equal(production.item(entityAt(production, '/offer').urn, 'text', 'title')!.versions.length, 1);
   });
 });
 

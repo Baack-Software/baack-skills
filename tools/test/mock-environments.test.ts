@@ -51,7 +51,7 @@ describe('the environments mock', () => {
     for (const state of ['new', 'changed', 'changed, draft waiting', 'same', 'only in target', 'kind differs']) {
       assert.ok(states.has(state), `the mock shows ${state}`);
     }
-    assert.deepEqual(json.summary.pages, { new: 2, changed: 1, same: 0, 'only in target': 1 });
+    assert.deepEqual(json.summary.pages, { new: 2, changed: 1, same: 0, 'only in target': 1, unchanged: 0, unreadable: 0 });
     const items = json.pages.flatMap((p: { items: { check?: boolean; blocked?: boolean }[] }) => p.items);
     assert.ok(items.some((i: { check?: boolean }) => i.check), 'a value naming staging');
     assert.ok(items.some((i: { blocked?: boolean }) => i.blocked), 'something that cannot be copied as it is');
@@ -66,7 +66,7 @@ describe('the environments mock', () => {
     assert.ok(existsSync(applied.json.auditLog), 'the mock logs its writes too');
 
     const after = await compare('--path', '/sectors/dentists');
-    assert.deepEqual(after.json.summary.pages, { new: 0, changed: 0, same: 1, 'only in target': 0 });
+    assert.deepEqual(after.json.summary.pages, { new: 0, changed: 0, same: 1, 'only in target': 0, unchanged: 0, unreadable: 0 });
     const again = await sync(...select, '--apply', plan.json.planId);
     assert.equal(again.json.error.code, 'PLAN_CHANGED');
 

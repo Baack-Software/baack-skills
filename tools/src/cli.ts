@@ -21,7 +21,7 @@ import { isBaackApiError } from '@baack-software/baack-ts-client';
 import { BaackApi } from './core/api.ts';
 import { readClientContext, type ClientContextSummary } from './core/context.ts';
 import { ConfigError, checkApiUrl, loadSettings, profileFilePath, settingsFilePath, writeSettingsFile, DEFAULT_API_URL } from './config.ts';
-import { compareEnvironments, type Environment } from './compare.ts';
+import { compareEnvironments, isSameEnvironment, type Environment, type SourceValues } from './compare.ts';
 import { checkEnvironmentChoices, isEnvFileRef, listEnvironmentChoices, pickEnvironmentChoices } from './environments.ts';
 import { FileAudit } from './core/audit.ts';
 import { BaackMcpError, describeError } from './core/errors.ts';
@@ -68,12 +68,17 @@ Usage:
   baack content compare-environments --from <env> --to <env>
                                   What differs between two environments' content, matched by page path,
                                   language and variant, and item kind, name and sortOrder. Read only.
+                                  First lists both environments' pages and reads items and histories only
+                                  for pages published later in the source, only in the source, or with
+                                  drafts waiting there; the rest count as unchanged. --full reads every page.
                                   Filters: --path, --language, --variant, --item (repeatable);
-                                  --source-version live|latest; --include-same.
+                                  --source-version match|live|latest; --include-same.
   baack content sync-environments --from <env> --to <env> --select <path>[#<item>] ...
-                                  Plan copying the selection into the target: new pages unpublished,
-                                  changed items as drafts. Apply with --apply <planId>. Never publishes or
-                                  deletes. Also --confirm <path#item>, --allow-live,
+                                  Plan copying the selection into the target as drafts, in order: the
+                                  source's published value, then its newer draft on top. New pages are
+                                  unpublished. --publish, once a publisher agrees, also publishes pages
+                                  that are published in the source. Apply with --apply <planId>. Never
+                                  unpublishes or deletes. Also --confirm <path#item>, --allow-live,
                                   --published-dates, --add-to-lists (or --list <name>, repeatable)
                                   with --list-position top|bottom, and the filters above. Writes are logged in
                                   ~/.config/baack/log (or BAACK_LOG_DIR).
@@ -113,10 +118,12 @@ const STATIC_OPTIONS = {
   item: { type: 'string', multiple: true },
   'source-version': { type: 'string' },
   'include-same': { type: 'boolean' },
+  full: { type: 'boolean' },
   select: { type: 'string', multiple: true },
   confirm: { type: 'string', multiple: true },
   'allow-live': { type: 'boolean' },
   'published-dates': { type: 'boolean' },
+  publish: { type: 'boolean' },
   'add-to-lists': { type: 'boolean' },
   list: { type: 'string', multiple: true },
   'list-position': { type: 'string' },
@@ -354,7 +361,10 @@ async function getContext(io: Io, options: { envFile: string | undefined; profil
 /** `baack content compare-environments`: what differs between two profiles' companies. Read only. */
 async function compare(
   io: Io,
-  values: { from?: string; to?: string; env?: string; path?: string; language?: string; variant?: string; item?: string[]; 'source-version'?: string; 'include-same'?: boolean },
+  values: {
+    from?: string; to?: string; env?: string; path?: string; language?: string; variant?: string; item?: string[];
+    'source-version'?: string; 'include-same'?: boolean; full?: boolean;
+  },
   mocks: MockEnvironments | undefined,
 ) {
   const { source, target, sourceVersion } = await environments(io, values, mocks);
@@ -365,30 +375,31 @@ async function compare(
     ...(values.item?.length ? { items: values.item } : {}),
     sourceVersion,
     includeSame: values['include-same'] === true,
+    selection: values.full ? 'full' : 'publish time',
   });
 }
 
-/** Both profiles, checked: two different profiles, each with an accepted token, for two different companies. */
+/** Both profiles, checked: two different profiles, each with an accepted token, for two companies or two APIs. */
 async function environments(io: Io, values: { from?: string; to?: string; env?: string; 'source-version'?: string }, mocks: MockEnvironments | undefined) {
   if (!values.from || !values.to) throw new CliError('PROFILES_NEEDED', 'Name both environments: --from <env> --to <env>, each a profile or an env file.');
   if (values.env) throw new CliError('PROFILE_AND_ENV', 'Name both environments with --from and --to, not --env.');
   if (values.from === values.to || (!mocks && settingsFileOf(io, values.from) === settingsFileOf(io, values.to))) {
     throw new CliError('SAME_PROFILE', 'The source and the target are the same environment.');
   }
-  const sourceVersion = values['source-version'] ?? 'live';
-  if (sourceVersion !== 'live' && sourceVersion !== 'latest') {
-    throw new CliError('BAD_ARGUMENT', '--source-version is live (the default) or latest.');
+  const sourceVersion = values['source-version'] ?? 'match';
+  if (sourceVersion !== 'match' && sourceVersion !== 'live' && sourceVersion !== 'latest') {
+    throw new CliError('BAD_ARGUMENT', "--source-version is match (the default: each page's own state), live or latest.");
   }
   const [source, target] = mocks
     ? [mocks.environment(values.from), mocks.environment(values.to)]
     : await Promise.all([environment(io, values.from), environment(io, values.to)]);
-  if (source.companyUrn === target.companyUrn) {
+  if (isSameEnvironment(source, target)) {
     throw new CliError(
       'SAME_COMPANY',
-      `Both profiles are for the same company (${source.companyUrn}): there's nothing to compare, and syncing would write to the source.`,
+      `Both profiles are for the same company (${source.companyUrn}) on the same API: there's nothing to compare, and syncing would write to the source.`,
     );
   }
-  return { source, target, sourceVersion: sourceVersion as 'live' | 'latest' };
+  return { source, target, sourceVersion: sourceVersion as SourceValues };
 }
 
 /** `baack content sync-environments`: plan, or with --apply <planId>, copy the selection into the target. */
@@ -396,7 +407,7 @@ async function sync(
   io: Io,
   values: {
     from?: string; to?: string; env?: string; language?: string; variant?: string; 'source-version'?: string;
-    select?: string[]; confirm?: string[]; 'allow-live'?: boolean; 'published-dates'?: boolean; apply?: string;
+    select?: string[]; confirm?: string[]; 'allow-live'?: boolean; 'published-dates'?: boolean; publish?: boolean; apply?: string;
     'add-to-lists'?: boolean; list?: string[]; 'list-position'?: string;
   },
   mocks: MockEnvironments | undefined,
@@ -405,7 +416,8 @@ async function sync(
   const { source, target, sourceVersion } = await environments(io, values, mocks);
   const args: SyncEnvironmentsArgs = {
     select: values.select,
-    sourceVersion,
+    ...(values.publish ? { publish: true } : {}),
+    ...(sourceVersion === 'match' ? {} : { sourceVersion }),
     ...(values.language ? { language: values.language } : {}),
     ...(values.variant !== undefined ? { variant: values.variant } : {}),
     ...(values.confirm?.length ? { confirm: values.confirm } : {}),

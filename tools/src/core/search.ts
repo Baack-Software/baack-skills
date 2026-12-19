@@ -63,6 +63,8 @@ export interface SearchResultSummary {
   language?: string;
   variant?: string;
   status?: string;
+  /** When the entity was last published, as the search gives it (UTC, no zone); null if never. */
+  publishTimestamp?: string | null;
 }
 
 export interface FollowOptions {
@@ -155,6 +157,7 @@ function summariseResult(result: SearchItem): SearchResultSummary {
     variant?: string;
     status?: string;
     name?: string;
+    publishTimestamp?: string | null;
   };
   if (!summary.name && entity.name) summary.name = entity.name;
   if (summary.name) {
@@ -165,5 +168,6 @@ function summariseResult(result: SearchItem): SearchResultSummary {
   if (entity.language) summary.language = entity.language;
   if (result.item) summary.variant = entity.variant ?? '';
   if (entity.status) summary.status = entity.status;
+  if (entity.publishTimestamp !== undefined) summary.publishTimestamp = entity.publishTimestamp;
   return summary;
 }

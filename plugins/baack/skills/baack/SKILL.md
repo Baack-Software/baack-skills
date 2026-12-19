@@ -106,7 +106,8 @@ Read before you start:
 ## Never
 
 - Publish, or ask the person for a token that can. A publisher publishes in
-  Baack.
+  Baack. The one exception: `content-environments` with `--publish`, once a
+  publisher has agreed to the plan.
 - Delete anything.
 - Change permissions, roles, API clients or tokens, including your own.
 - Read, print or ask for the API token, or open an env file. The command
